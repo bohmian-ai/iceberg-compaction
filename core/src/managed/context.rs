@@ -15,6 +15,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use datafusion::execution::TempFileFactory;
+use datafusion::execution::disk_manager::{DiskManagerBuilder, DiskManagerMode};
 use datafusion::execution::memory_pool::{MemoryPool, UnboundedMemoryPool};
 use datafusion::execution::runtime_env::{RuntimeEnv, RuntimeEnvBuilder};
 use tokio_util::sync::CancellationToken;
@@ -28,9 +30,24 @@ use crate::error::{CompactionError, Result};
 /// The core never creates or removes the root: the caller owns its lifetime,
 /// which is what makes scratch usage auditable against a lease rather than
 /// against whatever the OS temp directory happens to allow.
-#[derive(Debug, Clone)]
+///
+/// By default the runtime spills directly under the root. A caller that
+/// accounts scratch bytes itself attaches a [`TempFileFactory`] with
+/// [`SpillLease::with_temp_file_factory`], and every spill file is then
+/// created through that factory instead.
+#[derive(Clone)]
 pub struct SpillLease {
     root: PathBuf,
+    temp_file_factory: Option<Arc<dyn TempFileFactory>>,
+}
+
+impl std::fmt::Debug for SpillLease {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpillLease")
+            .field("root", &self.root)
+            .field("temp_file_factory", &self.temp_file_factory.is_some())
+            .finish()
+    }
 }
 
 impl SpillLease {
@@ -49,7 +66,27 @@ impl SpillLease {
                 root.display()
             )));
         }
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            temp_file_factory: None,
+        })
+    }
+
+    /// Routes every spill file of the attempt through the caller's factory.
+    ///
+    /// This lets the caller charge spill bytes to its own scratch accounting.
+    /// The runtime's disk manager then only delegates file creation, so any
+    /// size limit is the factory's to enforce; `DataFusion`'s own
+    /// `max_temp_directory_size` does not apply to custom factories.
+    ///
+    /// The caller's contract: the factory creates every file under
+    /// [`SpillLease::root`]. The core does not check this, because a custom
+    /// [`SpillFile`](datafusion::execution::SpillFile) need not have a local
+    /// path at all.
+    #[must_use]
+    pub fn with_temp_file_factory(mut self, factory: Arc<dyn TempFileFactory>) -> Self {
+        self.temp_file_factory = Some(factory);
+        self
     }
 
     /// Returns the leased scratch root.
@@ -187,7 +224,8 @@ impl ManagedExecutionContextBuilder {
     /// The runtime is built here rather than accepted whole so the leased pool
     /// and the leased scratch root are guaranteed to be installed: a caller
     /// cannot hand in a runtime that silently spills somewhere the lease does
-    /// not account for.
+    /// not account for. A lease carrying a temp file factory installs that
+    /// factory; otherwise the runtime spills directly under the lease root.
     ///
     /// # Errors
     ///
@@ -197,14 +235,13 @@ impl ManagedExecutionContextBuilder {
             .memory_pool
             .unwrap_or_else(|| Arc::new(UnboundedMemoryPool::default()) as Arc<dyn MemoryPool>);
         let mut runtime = RuntimeEnvBuilder::new().with_memory_pool(pool);
-        if let Some(spill) = self.spill.as_ref() {
-            runtime = runtime.with_disk_manager_builder(
-                datafusion::execution::disk_manager::DiskManagerBuilder::default().with_mode(
-                    datafusion::execution::disk_manager::DiskManagerMode::Directories(vec![
-                        spill.root().to_path_buf(),
-                    ]),
-                ),
-            );
+        if let Some(spill) = self.spill {
+            let disk = match spill.temp_file_factory {
+                Some(factory) => DiskManagerBuilder::default().with_temp_file_factory(factory),
+                None => DiskManagerBuilder::default()
+                    .with_mode(DiskManagerMode::Directories(vec![spill.root])),
+            };
+            runtime = runtime.with_disk_manager_builder(disk);
         }
 
         let attempt_id = self.attempt_id.unwrap_or_default();
@@ -223,6 +260,10 @@ impl ManagedExecutionContextBuilder {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use datafusion::execution::SpillFile;
+    use datafusion::execution::disk_manager::DiskManager;
     use datafusion::execution::memory_pool::{GreedyMemoryPool, MemoryConsumer};
 
     use super::*;
@@ -265,6 +306,70 @@ mod tests {
                 .path()
                 .is_some_and(|path| path.starts_with(root.path())),
             "spill files land under the leased root"
+        );
+    }
+
+    /// Counts the spill files it creates under a delegate disk manager.
+    struct CountingFactory {
+        disk: Arc<DiskManager>,
+        created: AtomicUsize,
+    }
+
+    impl TempFileFactory for CountingFactory {
+        fn create_temp_file(
+            &self,
+            description: &str,
+        ) -> datafusion::error::Result<Arc<dyn SpillFile>> {
+            self.created.fetch_add(1, Ordering::SeqCst);
+            self.disk.create_tmp_file(description)
+        }
+    }
+
+    /// A lease's temp file factory creates every spill file of the runtime.
+    ///
+    /// The factory is how a caller charges spill bytes to its own scratch
+    /// accounting; a spill file that bypassed it would escape that charge.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the context cannot be built, when a spill file bypasses the
+    /// factory, or when it lands outside the leased root.
+    #[test]
+    fn managed_context_spills_through_the_lease_temp_file_factory() {
+        let root = tempfile::tempdir().expect("scratch root");
+        let factory = Arc::new(CountingFactory {
+            disk: DiskManagerBuilder::default()
+                .with_mode(DiskManagerMode::Directories(vec![
+                    root.path().to_path_buf(),
+                ]))
+                .build()
+                .map(Arc::new)
+                .expect("the delegate disk manager builds"),
+            created: AtomicUsize::new(0),
+        });
+        let lease = SpillLease::new(root.path())
+            .expect("the scratch root exists")
+            .with_temp_file_factory(Arc::clone(&factory) as Arc<dyn TempFileFactory>);
+        let context = ManagedExecutionContext::builder()
+            .with_spill_lease(lease)
+            .build()
+            .expect("a leased context builds");
+
+        let spill = context
+            .runtime_env()
+            .disk_manager
+            .create_tmp_file("managed scratch factory")
+            .expect("the factory creates the spill file");
+        assert_eq!(
+            factory.created.load(Ordering::SeqCst),
+            1,
+            "the runtime creates spill files through the lease factory"
+        );
+        assert!(
+            spill
+                .path()
+                .is_some_and(|path| path.starts_with(root.path())),
+            "the factory's spill files land under the leased root"
         );
     }
 }
