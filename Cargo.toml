@@ -14,21 +14,21 @@ async-trait = "0.1.89"
 
 # Data processing and storage
 ctor = "0.2.8"
-datafusion = "55.0.0"
+datafusion = "56.0.0"
 
 # Local workspace members
 futures = "0.3.17"
 # Managed Wyrd fork: minimal patch set over RisingWave dev_rebase_main_20260807 5d8df5e5f0508b31f2ada532dc861e97820f96af.
-iceberg = { git = "https://github.com/bohmian-ai/iceberg-rust.git", rev = "e849bc4fa46430e6278a4c201106cdd68dc5b244" }
-iceberg-catalog-memory = { git = "https://github.com/bohmian-ai/iceberg-rust.git", rev = "e849bc4fa46430e6278a4c201106cdd68dc5b244" }
-iceberg-catalog-rest = { git = "https://github.com/bohmian-ai/iceberg-rust.git", rev = "e849bc4fa46430e6278a4c201106cdd68dc5b244" }
+# Sibling worktree until the coordinator pins the immutable bohmian-ai/iceberg-rust revision.
+iceberg = { path = "../iceberg-rust/crates/iceberg" }
+iceberg-catalog-rest = { path = "../iceberg-rust/crates/catalog/rest" }
 iceberg-compaction-core = { path = "./core" }
-iceberg-datafusion = { git = "https://github.com/bohmian-ai/iceberg-rust.git", rev = "e849bc4fa46430e6278a4c201106cdd68dc5b244" }
-iceberg-storage-opendal = { git = "https://github.com/bohmian-ai/iceberg-rust.git", rev = "e849bc4fa46430e6278a4c201106cdd68dc5b244", features = [
+iceberg-datafusion = { path = "../iceberg-rust/crates/integrations/datafusion" }
+iceberg-storage-opendal = { path = "../iceberg-rust/crates/storage/opendal", features = [
     "opendal-s3",
 ] }
 
-parquet = { version = "60.0", features = ["async"] }
+parquet = { version = "60.2", features = ["async"] }
 port_scanner = "0.1.5"
 rand = "0.9.0"
 
@@ -72,6 +72,3 @@ str_to_string = "warn"
 large_enum_variant = "allow"
 # TODO: this makes sense, but it's too noisy for now (2025-03-10)
 result_large_err = "allow"
-
-[patch.crates-io]
-datafusion = { git = "https://github.com/bohmian-ai/datafusion", rev = "202c5e101c8edac0f391d22fb0b29993fc19dcce" }
