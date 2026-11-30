@@ -19,12 +19,12 @@ datafusion = "56.0.0"
 # Local workspace members
 futures = "0.3.17"
 # Managed Wyrd fork: minimal patch set over RisingWave dev_rebase_main_20260807 5d8df5e5f0508b31f2ada532dc861e97820f96af.
-# Sibling worktree until the coordinator pins the immutable bohmian-ai/iceberg-rust revision.
-iceberg = { path = "../iceberg-rust/crates/iceberg" }
-iceberg-catalog-rest = { path = "../iceberg-rust/crates/catalog/rest" }
+# Local-only forward-ported fork commit, fetched from the local iceberg-rust object store.
+iceberg = { git = "file:///home/thorrester/Documents/GitHub/iceberg-rust", rev = "d1293e413e659823178ed5105c5f272165a838d8" }
+iceberg-catalog-rest = { git = "file:///home/thorrester/Documents/GitHub/iceberg-rust", rev = "d1293e413e659823178ed5105c5f272165a838d8" }
 iceberg-compaction-core = { path = "./core" }
-iceberg-datafusion = { path = "../iceberg-rust/crates/integrations/datafusion" }
-iceberg-storage-opendal = { path = "../iceberg-rust/crates/storage/opendal", features = [
+iceberg-datafusion = { git = "file:///home/thorrester/Documents/GitHub/iceberg-rust", rev = "d1293e413e659823178ed5105c5f272165a838d8" }
+iceberg-storage-opendal = { git = "file:///home/thorrester/Documents/GitHub/iceberg-rust", rev = "d1293e413e659823178ed5105c5f272165a838d8", features = [
     "opendal-s3",
 ] }
 

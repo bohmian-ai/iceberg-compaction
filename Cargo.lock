@@ -2444,6 +2444,7 @@ dependencies = [
 [[package]]
 name = "iceberg"
 version = "0.10.0"
+source = "git+file:///home/thorrester/Documents/GitHub/iceberg-rust?rev=d1293e413e659823178ed5105c5f272165a838d8#d1293e413e659823178ed5105c5f272165a838d8"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -2502,6 +2503,7 @@ dependencies = [
 [[package]]
 name = "iceberg-catalog-rest"
 version = "0.10.0"
+source = "git+file:///home/thorrester/Documents/GitHub/iceberg-rust?rev=d1293e413e659823178ed5105c5f272165a838d8#d1293e413e659823178ed5105c5f272165a838d8"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2586,6 +2588,7 @@ dependencies = [
 [[package]]
 name = "iceberg-datafusion"
 version = "0.10.0"
+source = "git+file:///home/thorrester/Documents/GitHub/iceberg-rust?rev=d1293e413e659823178ed5105c5f272165a838d8#d1293e413e659823178ed5105c5f272165a838d8"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2601,6 +2604,7 @@ dependencies = [
 [[package]]
 name = "iceberg-storage-opendal"
 version = "0.10.0"
+source = "git+file:///home/thorrester/Documents/GitHub/iceberg-rust?rev=d1293e413e659823178ed5105c5f272165a838d8#d1293e413e659823178ed5105c5f272165a838d8"
 dependencies = [
  "anyhow",
  "async-trait",
